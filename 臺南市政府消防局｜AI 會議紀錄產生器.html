@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>臺南市政府消防局｜AI 會議紀錄產生器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip 用於前端打包產生合法 ODT 檔案 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Google Fonts (Inter 與 Noto Sans TC) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+                        kai: ['"BiauKai"', '"DFKai-SB"', '"標楷體"', '"TW-Kai"', 'serif']
+                    },
+                    colors: {
+                        gov: {
+                            50: '#f0f4f8',
+                            100: '#d9e2ec',
+                            200: '#bcccdc',
+                            600: '#243b53',
+                            700: '#102a43',
+                            800: '#0b1f33',
+                            900: '#061523',
+                        },
+                        fire: {
+                            500: '#c53030',
+                            600: '#9b2c2c',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自訂捲軸與動畫 */
+        body {
+            background-color: #f3f6f9;
+        }
+        .pulse-dot {
+            animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.6; }
+            100% { transform: scale(0.95); opacity: 1; }
+        }
+        .kai-preview {
+            font-family: "BiauKai", "DFKai-SB", "標楷體", "TW-Kai", "Kaiti TC", serif;
+            line-height: 1.8;
+            letter-spacing: 0.02em;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- 頂部公務導覽列 -->
+    <header class="bg-gov-800 text-white shadow-md sticky top-0 z-30 border-b-4 border-fire-500">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+                <!-- 消防盾牌 SVG 圖示 -->
+                <div class="w-10 h-10 rounded-lg bg-white/10 flex items-center justify-center border border-white/20 shrink-0">
+                    <svg class="w-6 h-6 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-wide leading-tight">臺南市政府消防局｜AI 會議紀錄產生器</h1>
+                    <p class="text-xs text-slate-300 mt-0.5">現場錄音 ‧ 即時逐字稿 ‧ 範本套用（壹～玖）‧ ODT 匯出</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs bg-gov-900/60 px-3 py-1.5 rounded-full border border-white/10">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span>標準公文範本已就緒</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 訊息提示容器 (取代 alert) -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- 主內容區 -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex-1 w-full space-y-6">
+
+        <!-- 步驟一：會議基本資料填寫 -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full bg-gov-700 text-white text-sm font-bold flex items-center justify-center">1</span>
+                    <h2 class="font-bold text-gov-800 text-base sm:text-lg">會議基本資料填寫</h2>
+                </div>
+                <span class="text-xs text-slate-500">自動帶入紀錄表頭</span>
+            </div>
+            <div class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="md:col-span-2 lg:col-span-3">
+                    <label for="meta-title" class="block text-sm font-semibold text-slate-700 mb-1">會議名稱</label>
+                    <input type="text" id="meta-title" value="研商本局ＯＯＯＯＯＯＯＯＯ會議紀錄"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm sm:text-base">
+                </div>
+                <div>
+                    <label for="meta-time" class="block text-sm font-semibold text-slate-700 mb-1">開會時間（民國年）</label>
+                    <input type="text" id="meta-time"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+                <div class="md:col-span-1 lg:col-span-2">
+                    <label for="meta-location" class="block text-sm font-semibold text-slate-700 mb-1">開會地點</label>
+                    <input type="text" id="meta-location" value="本局永華辦公室大樓6樓災害應變中心"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+                <div>
+                    <label for="meta-chair" class="block text-sm font-semibold text-slate-700 mb-1">主席（職稱姓名）</label>
+                    <input type="text" id="meta-chair" value="主席（職稱姓名）"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+                <div>
+                    <label for="meta-recorder" class="block text-sm font-semibold text-slate-700 mb-1">紀錄人</label>
+                    <input type="text" id="meta-recorder" value="ＯＯＯ"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+                <div>
+                    <label for="meta-attendees" class="block text-sm font-semibold text-slate-700 mb-1">出席人員</label>
+                    <input type="text" id="meta-attendees" value="詳如簽到表"
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+            </div>
+        </section>
+
+        <!-- 步驟二：錄音 / 上傳音檔與即時逐字稿 -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full bg-gov-700 text-white text-sm font-bold flex items-center justify-center">2</span>
+                    <h2 class="font-bold text-gov-800 text-base sm:text-lg">錄音 / 上傳音檔與即時逐字稿</h2>
+                </div>
+                <button type="button" id="btn-load-demo" class="text-xs font-medium bg-gov-100 hover:bg-gov-200 text-gov-800 px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    載入示範筆記
+                </button>
+            </div>
+            <div class="p-5 space-y-5">
+                <!-- 錄音與上傳控制列 -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- 現場錄音面板 -->
+                    <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col justify-between gap-4">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <span id="rec-indicator" class="w-3 h-3 rounded-full bg-slate-300"></span>
+                                <span id="rec-status-text" class="text-sm font-semibold text-slate-700">待命中</span>
+                            </div>
+                            <span id="rec-timer" class="font-mono text-xl font-bold text-gov-800 tracking-wider">00:00</span>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" id="btn-rec-start" class="flex-1 min-w-[110px] bg-fire-500 hover:bg-fire-600 text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2 text-sm">
+                                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M7 4a3 3 0 016 0v4a3 3 0 11-6 0V4zm4 10.93A7.001 7.001 0 0017 8a1 1 0 10-2 0A5 5 0 015 8a1 1 0 00-2 0 7.001 7.001 0 006 6.93V17H6a1 1 0 100 2h8a1 1 0 100-2h-3v-2.07z" clip-rule="evenodd"/></svg>
+                                開始錄音
+                            </button>
+                            <button type="button" id="btn-rec-pause" disabled class="flex-1 min-w-[100px] bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition text-sm">
+                                暫停
+                            </button>
+                            <button type="button" id="btn-rec-stop" disabled class="flex-1 min-w-[100px] bg-gov-700 hover:bg-gov-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-2.5 px-4 rounded-lg shadow-sm transition text-sm">
+                                停止錄音
+                            </button>
+                        </div>
+                        <p id="speech-support-msg" class="text-xs text-slate-500">
+                            系統將同步啟動瀏覽器繁體中文（zh-TW）即時語音辨識。
+                        </p>
+                    </div>
+
+                    <!-- 上傳音檔與播放面板 -->
+                    <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col justify-between gap-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-sm font-semibold text-slate-700">音檔上傳與重聽</span>
+                            <label class="cursor-pointer text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-100 text-gov-700 px-3 py-1.5 rounded-lg transition shadow-sm">
+                                選擇音檔 (MP3/M4A/WAV)
+                                <input type="file" id="audio-upload" accept="audio/*,.mp3,.m4a,.wav,.webm" class="hidden">
+                            </label>
+                        </div>
+                        <audio id="audio-player" controls class="w-full h-10"></audio>
+                        <div class="flex items-center justify-between text-xs text-slate-500">
+                            <span id="audio-file-name" class="truncate max-w-[65%]">尚未錄製或上傳音檔</span>
+                            <a id="btn-download-audio" href="#" download="會議錄音.webm" class="hidden text-gov-700 hover:underline font-semibold">下載錄音檔</a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 逐字稿編輯區 -->
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="transcript-input" class="block text-sm font-semibold text-slate-700">逐字稿內容（可即時附加、直接貼上或手動修正）</label>
+                        <button type="button" id="btn-clear-transcript" class="text-xs text-slate-500 hover:text-fire-500 transition">清空文字</button>
+                    </div>
+                    <textarea id="transcript-input" rows="7" placeholder="請點擊「開始錄音」進行即時語音轉文字，或直接貼上會議筆記／逐字稿內容；亦可點擊右上角「載入示範筆記」測試..."
+                        class="w-full p-3.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm leading-relaxed"></textarea>
+                    <!-- 即時辨識暫存顯示 -->
+                    <div id="interim-box" class="hidden mt-2 px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-xs text-gov-700">
+                        <span class="font-semibold">正在辨識：</span><span id="interim-text"></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 步驟三：AI 整理套用消防局會議紀錄範本 -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-gov-700 text-white text-sm font-bold flex items-center justify-center">3</span>
+                <h2 class="font-bold text-gov-800 text-base sm:text-lg">AI 整理套用消防局會議紀錄範本（壹～玖）</h2>
+            </div>
+            <div class="p-5 space-y-4">
+                <div>
+                    <label for="custom-prompt" class="block text-sm font-semibold text-slate-700 mb-1">補充專有名詞 / 自訂提示詞（選填）</label>
+                    <input type="text" id="custom-prompt" placeholder="例如：EMIC、地端RAG、丹娜絲颱風、太平洋經營公司、救災救護大隊..."
+                        class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-gov-600 focus:border-gov-600 outline-none transition text-sm">
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <button type="button" id="btn-ai-generate" class="flex-1 min-w-[200px] bg-gov-700 hover:bg-gov-800 text-white font-bold py-3 px-5 rounded-xl shadow-md transition flex items-center justify-center gap-2 text-sm sm:text-base">
+                        <svg id="ai-spinner" class="hidden animate-spin w-5 h-5 text-white" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <svg id="ai-icon" class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                        <span id="ai-btn-text">使用 Gemini AI 智慧整理</span>
+                    </button>
+                    <button type="button" id="btn-direct-template" class="flex-1 min-w-[200px] bg-white hover:bg-slate-50 text-gov-800 border-2 border-gov-700 font-bold py-3 px-5 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/>
+                        </svg>
+                        直接套用範本（無須等待 AI）
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 步驟四：結果預覽、編輯與匯出 ODT 檔 -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-7 h-7 rounded-full bg-gov-700 text-white text-sm font-bold flex items-center justify-center">4</span>
+                    <h2 class="font-bold text-gov-800 text-base sm:text-lg">結果預覽、編輯與匯出 ODT 檔</h2>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" id="btn-copy-text" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold py-2 px-4 rounded-lg text-sm transition flex items-center gap-1.5 shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                        複製純文字
+                    </button>
+                    <button type="button" id="btn-export-odt" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2 px-4 rounded-lg text-sm transition flex items-center gap-1.5 shadow-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        匯出 ODT 檔案
+                    </button>
+                </div>
+            </div>
+            <div class="p-5 bg-slate-100">
+                <div class="max-w-4xl mx-auto bg-white shadow-md rounded-lg border border-slate-300 p-4 sm:p-8">
+                    <div class="mb-2 flex items-center justify-between text-xs text-slate-400">
+                        <span>標楷體公文視覺預覽（可直接點選編輯修改）</span>
+                        <span>A4 格式輸出</span>
+                    </div>
+                    <textarea id="output-editor" rows="20" placeholder="產出的正式會議紀錄將顯示於此處..."
+                        class="w-full kai-preview text-base sm:text-lg text-slate-900 bg-transparent border border-dashed border-slate-200 focus:border-gov-600 focus:ring-0 rounded p-3 outline-none resize-y"></textarea>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 頁尾資安提醒 -->
+    <footer class="bg-gov-900 text-slate-300 py-4 px-4 mt-8 border-t border-gov-700">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-center sm:text-left">
+            <p class="flex items-center gap-1.5 text-amber-300/90 font-medium">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                資安提醒：涉及公務機密或個資之會議內容，請確認符合機關資安規定後再行使用雲端 AI 處理。
+            </p>
+            <p class="text-slate-400">臺南市政府消防局 ‧ 公務會議輔助工具</p>
+        </div>
+    </footer>
+
+    <script>
+        // ==========================================
+        // 1. 初始化與工具函式
+        // ==========================================
+        const apiKey = ""; // 環境自動注入 API Key
+
+        // 顯示友善訊息提示（取代 alert）
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                info: 'bg-gov-800 text-white border-gov-600',
+                success: 'bg-emerald-700 text-white border-emerald-500',
+                warning: 'bg-amber-600 text-white border-amber-400',
+                error: 'bg-fire-600 text-white border-fire-500'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-lg shadow-lg border text-sm font-medium transition-all duration-300 transform translate-x-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // 自動帶入今天日期轉換之民國年格式
+        function setDefaultRocDate() {
+            const now = new Date();
+            const rocYear = now.getFullYear() - 1911;
+            const month = now.getMonth() + 1;
+            const date = now.getDate();
+            const days = ['日', '一', '二', '三', '四', '五', '六'];
+            const dayName = days[now.getDay()];
+            const hours = String(now.getHours()).padStart(2, '0');
+            const mins = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('meta-time').value = `${rocYear}年${month}月${date}日（星期${dayName}）${hours}時${mins}分`;
+        }
+
+        // ==========================================
+        // 2. 錄音 (MediaRecorder) 與即時語音轉文字 (Web Speech API)
+        // ==========================================
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let timerInterval = null;
+        let elapsedSeconds = 0;
+        let recognition = null;
+        let isRecording = false;
+        let isPaused = false;
+
+        const btnRecStart = document.getElementById('btn-rec-start');
+        const btnRecPause = document.getElementById('btn-rec-pause');
+        const btnRecStop = document.getElementById('btn-rec-stop');
+        const recIndicator = document.getElementById('rec-indicator');
+        const recStatusText = document.getElementById('rec-status-text');
+        const recTimer = document.getElementById('rec-timer');
+        const audioPlayer = document.getElementById('audio-player');
+        const audioFileName = document.getElementById('audio-file-name');
+        const btnDownloadAudio = document.getElementById('btn-download-audio');
+        const transcriptInput = document.getElementById('transcript-input');
+        const interimBox = document.getElementById('interim-box');
+        const interimText = document.getElementById('interim-text');
+        const speechSupportMsg = document.getElementById('speech-support-msg');
+
+        // 檢查 Web Speech API 支援度
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+            speechSupportMsg.textContent = '⚠ 此瀏覽器不支援即時語音辨識（建議使用 Chrome 或 Edge），但仍可正常錄音與上傳音檔。';
+            speechSupportMsg.classList.add('text-amber-600', 'font-medium');
+        }
+
+        function formatTime(sec) {
+            const m = String(Math.floor(sec / 60)).padStart(2, '0');
+            const s = String(sec % 60).padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                elapsedSeconds++;
+                recTimer.textContent = formatTime(elapsedSeconds);
+            }, 1000);
+        }
+
+        function initSpeechRecognition() {
+            if (!SpeechRecognition) return;
+            recognition = new SpeechRecognition();
+            recognition.lang = 'zh-TW';
+            recognition.continuous = true;
+            recognition.interimResults = true;
+
+            recognition.onresult = (event) => {
+                let interim = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        const sep = transcriptInput.value && !transcriptInput.value.endsWith('\n') ? '' : '';
+                        transcriptInput.value += sep + transcript + '\n';
+                        transcriptInput.scrollTop = transcriptInput.scrollHeight;
+                    } else {
+                        interim += transcript;
+                    }
+                }
+                if (interim) {
+                    interimBox.classList.remove('hidden');
+                    interimText.textContent = interim;
+                } else {
+                    interimBox.classList.add('hidden');
+                }
+            };
+
+            recognition.onerror = (event) => {
+                if (event.error !== 'no-speech' && event.error !== 'aborted') {
+                    console.debug('Speech recognition error:', event.error);
+                }
+            };
+
+            recognition.onend = () => {
+                if (isRecording && !isPaused) {
+                    try { recognition.start(); } catch (e) {}
+                }
+            };
+        }
+
+        btnRecStart.addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                audioChunks = [];
+                mediaRecorder = new MediaRecorder(stream);
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const audioUrl = URL.createObjectURL(audioBlob);
+                    audioPlayer.src = audioUrl;
+                    audioFileName.textContent = `現場錄音完成 (${formatTime(elapsedSeconds)})`;
+                    btnDownloadAudio.href = audioUrl;
+                    btnDownloadAudio.download = `消防局會議錄音_${new Date().toISOString().slice(0,10)}.webm`;
+                    btnDownloadAudio.classList.remove('hidden');
+                    stream.getTracks().forEach(track => track.stop());
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                isPaused = false;
+                elapsedSeconds = 0;
+                recTimer.textContent = '00:00';
+                startTimer();
+
+                // 啟動即時語音辨識
+                if (SpeechRecognition) {
+                    initSpeechRecognition();
+                    try { recognition.start(); } catch (e) {}
+                }
+
+                // UI 狀態更新
+                recIndicator.className = 'w-3 h-3 rounded-full bg-fire-500 pulse-dot';
+                recStatusText.textContent = '錄音中...';
+                btnRecStart.disabled = true;
+                btnRecStart.classList.add('opacity-50', 'cursor-not-allowed');
+                btnRecPause.disabled = false;
+                btnRecPause.textContent = '暫停';
+                btnRecStop.disabled = false;
+                showToast('已開始錄音並啟動語音辨識', 'success');
+            } catch (err) {
+                showToast('無法存取麥克風，請確認瀏覽器已允許麥克風權限。', 'error');
+            }
+        });
+
+        btnRecPause.addEventListener('click', () => {
+            if (!mediaRecorder) return;
+            if (!isPaused) {
+                mediaRecorder.pause();
+                isPaused = true;
+                clearInterval(timerInterval);
+                if (recognition) { try { recognition.stop(); } catch (e) {} }
+                recIndicator.className = 'w-3 h-3 rounded-full bg-amber-500';
+                recStatusText.textContent = '已暫停';
+                btnRecPause.textContent = '繼續';
+                interimBox.classList.add('hidden');
+            } else {
+                mediaRecorder.resume();
+                isPaused = false;
+                startTimer();
+                if (recognition) { try { recognition.start(); } catch (e) {} }
+                recIndicator.className = 'w-3 h-3 rounded-full bg-fire-500 pulse-dot';
+                recStatusText.textContent = '錄音中...';
+                btnRecPause.textContent = '暫停';
+            }
+        });
+
+        btnRecStop.addEventListener('click', () => {
+            if (!mediaRecorder) return;
+            isRecording = false;
+            isPaused = false;
+            mediaRecorder.stop();
+            clearInterval(timerInterval);
+            if (recognition) { try { recognition.stop(); } catch (e) {} }
+
+            recIndicator.className = 'w-3 h-3 rounded-full bg-emerald-500';
+            recStatusText.textContent = '錄音完成';
+            btnRecStart.disabled = false;
+            btnRecStart.classList.remove('opacity-50', 'cursor-not-allowed');
+            btnRecPause.disabled = true;
+            btnRecPause.textContent = '暫停';
+            btnRecStop.disabled = true;
+            interimBox.classList.add('hidden');
+            showToast('錄音已停止，您可以重聽或直接進行整理', 'info');
+        });
+
+        // 上傳現有音檔
+        document.getElementById('audio-upload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const url = URL.createObjectURL(file);
+            audioPlayer.src = url;
+            audioFileName.textContent = file.name;
+            btnDownloadAudio.href = url;
+            btnDownloadAudio.download = file.name;
+            btnDownloadAudio.classList.remove('hidden');
+            showToast(`已載入音檔：${file.name}`, 'success');
+        });
+
+        // 清空逐字稿
+        document.getElementById('btn-clear-transcript').addEventListener('click', () => {
+            transcriptInput.value = '';
+            showToast('已清空逐字稿內容', 'info');
+        });
+
+        // 載入示範筆記
+        document.getElementById('btn-load-demo').addEventListener('click', () => {
+            document.getElementById('meta-title').value = '研商本局ＯＯＯＯＯＯＯＯＯ會議紀錄';
+            document.getElementById('meta-chair').value = '主席（職稱姓名）';
+            document.getElementById('meta-recorder').value = 'ＯＯＯ';
+            transcriptInput.value = `消防局需求評估｜AI算力與應用會議重點：
+1. 痛點與現況：
+- 應變中心開設期間案件量大，丹娜絲颱風應變期間約有3,000多筆案件，現行人工逐筆派遣、管制及提醒結案非常耗時。
+- 衛生局傷亡名冊與消防局資料不一致，需要反覆人工確認。
+- 人事業務處理同仁個資，擔心資料外洩；現有資料庫無法支援消防機關複雜的平調作業。
+- 無人機影像辨識尚未成熟，需要擴充訓練資料及統一影像格式。
+
+2. 各單位應用場景：
+- EMIC案件管理：AI協助派遣與管制、結案提醒、與衛生局資料比對。
+- 指揮中心：地端RAG與知識庫處理內部文件；無線電及119即時語音辨識已有補助，目前無對外需求。
+- 通訊中隊與搶救科：無人機辨識人體、熱點與災害狀況；搶救科已有水域AI資料庫，未來擴展至機器人影像訓練。
+- 人事室：平調申請通知與紀錄、消防人員健檢補助作業。
+- 會計室：AI檢核與分析預決算資料。
+- 預防課：審查資料數位化，評估AI分析圖說。
+- 督察室：QR Code簽到退、即時戰力比對、自動產出電子督導報告、監視器影像辨識。
+- 危管業務：比對定期申報資料異常，須評估與消防署系統介接。
+- 救護科：語音填寫救護紀錄表、整理對話時間、提示處置指引。
+
+3. 廠商方案與風險：
+- 廠商介紹貨櫃式AI資料中心（20尺/40尺），整地供電後約6個月建置完成，但須注意台灣潮濕環境影響設備壽命。
+- 資訊局代表提醒，建築老舊可能無法支援高算力晶片所需電力與線路。
+
+4. 後續待辦事項：
+- 評估貨櫃機房設於本局既有空間的可行性與成本。
+- 規劃算力建置經費與分期方式。
+- 確認由研考會整合或各局處分別規劃。
+- 與太平洋經營公司聯繫確認後續需求整合方式。`;
+            showToast('已載入示範筆記，可直接點擊 AI 整理或套用範本！', 'success');
+        });
+
+        // ==========================================
+        // 3. 整理套用範本（Gemini AI & 直接套用）
+        // ==========================================
+        function getMetaValues() {
+            return {
+                title: document.getElementById('meta-title').value.trim() || '會議紀錄',
+                time: document.getElementById('meta-time').value.trim(),
+                location: document.getElementById('meta-location').value.trim(),
+                chair: document.getElementById('meta-chair').value.trim(),
+                recorder: document.getElementById('meta-recorder').value.trim(),
+                attendees: document.getElementById('meta-attendees').value.trim()
+            };
+        }
+
+        // 直接套用範本（離線模式）
+        document.getElementById('btn-direct-template').addEventListener('click', () => {
+            const meta = getMetaValues();
+            const rawText = transcriptInput.value.trim();
+            const formatted = `${meta.title}
+
+壹、時間：${meta.time}
+貳、地點：${meta.location}
+參、主席：${meta.chair}　　　　　紀錄：${meta.recorder}
+肆、出席人員：${meta.attendees}
+伍、主席致詞：
+請補充主席致詞重點。
+陸、業務單位報告：如會議資料
+柒、議題討論：
+${rawText ? rawText : '（尚無逐字稿內容，請於此處補填討論事項）'}
+捌、決議：
+請補充決議或後續待辦事項。
+玖、散會。`;
+            document.getElementById('output-editor').value = formatted;
+            showToast('已直接套用臺南市政府消防局標準範本', 'success');
+        });
+
+        // 呼叫 Gemini API 進行智慧整理（含指數退避重試）
+        async function callGeminiWithRetry(payload, maxRetries = 3) {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            for (let attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return await response.json();
+                } catch (err) {
+                    if (attempt === maxRetries - 1) throw err;
+                    const delay = Math.pow(2, attempt) * 1000;
+                    await new Promise(res => setTimeout(res, delay));
+                }
+            }
+        }
+
+        document.getElementById('btn-ai-generate').addEventListener('click', async () => {
+            const rawText = transcriptInput.value.trim();
+            if (!rawText) {
+                showToast('請先錄音、貼上逐字稿，或點擊「載入示範筆記」', 'warning');
+                return;
+            }
+
+            const meta = getMetaValues();
+            const customPrompt = document.getElementById('custom-prompt').value.trim();
+            const btn = document.getElementById('btn-ai-generate');
+            const spinner = document.getElementById('ai-spinner');
+            const aiIcon = document.getElementById('ai-icon');
+            const btnText = document.getElementById('ai-btn-text');
+
+            btn.disabled = true;
+            spinner.classList.remove('hidden');
+            aiIcon.classList.add('hidden');
+            btnText.textContent = 'AI 智慧整理中...';
+
+            const systemPrompt = `你是臺南市政府消防局的資深會議紀錄專員，擅長將口語逐字稿或零散筆記整理成嚴謹、專業的臺灣公務機關正式會議紀錄。
+請嚴格遵守以下結構輸出（不要加入任何 Markdown 語法如 ** 或 #，保持純文字公文階層格式）：
+
+${meta.title}
+
+壹、時間：${meta.time}
+貳、地點：${meta.location}
+參、主席：${meta.chair}　　　　　紀錄：${meta.recorder}
+肆、出席人員：${meta.attendees}
+伍、主席致詞：
+（依據內容精煉主席致詞要旨，若原文未明載則擬定簡要適切之開場說明）
+陸、業務單位報告：如會議資料
+（若有現況與痛點說明，請條列整理於此）
+柒、議題討論：
+（請使用「一、」「（一）」「1.」等公務標準階層，將各單位討論事項、需求、方案與風險精準歸納）
+捌、決議：
+（請明確條列會議結論或後續待辦事項）
+玖、散會。`;
+
+            const userQuery = `${customPrompt ? `補充專有名詞與指示：${customPrompt}\n\n` : ''}以下是本次會議的逐字稿／筆記內容，請整理為正式會議紀錄：\n\n${rawText}`;
+
+            try {
+                const result = await callGeminiWithRetry({
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] }
+                });
+                const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (text) {
+                    document.getElementById('output-editor').value = text.trim();
+                    showToast('AI 已完成正式會議紀錄整理！', 'success');
+                } else {
+                    throw new Error('回傳內容為空');
+                }
+            } catch (err) {
+                showToast('AI 整理失敗，請稍後再試，或先使用「直接套用範本」功能。', 'error');
+            } finally {
+                btn.disabled = false;
+                spinner.classList.add('hidden');
+                aiIcon.classList.remove('hidden');
+                btnText.textContent = '使用 Gemini AI 智慧整理';
+            }
+        });
+
+        // ==========================================
+        // 4. 複製純文字與前端打包合法 ODT 檔案 (JSZip)
+        // ==========================================
+        document.getElementById('btn-copy-text').addEventListener('click', () => {
+            const editor = document.getElementById('output-editor');
+            if (!editor.value.trim()) {
+                showToast('目前沒有可複製的內容', 'warning');
+                return;
+            }
+            editor.select();
+            try {
+                document.execCommand('copy');
+                showToast('已複製會議紀錄純文字到剪貼簿', 'success');
+            } catch (e) {
+                showToast('複製失敗，請手動全選複製', 'error');
+            }
+        });
+
+        function escapeXml(str) {
+            return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&apos;');
+        }
+
+        document.getElementById('btn-export-odt').addEventListener('click', async () => {
+            const content = document.getElementById('output-editor').value.trim();
+            if (!content) {
+                showToast('請先產生或輸入會議紀錄內容再匯出 ODT', 'warning');
+                return;
+            }
+
+            if (typeof JSZip === 'undefined') {
+                showToast('ODT 打包元件載入中，請稍候再試', 'error');
+                return;
+            }
+
+            try {
+                const zip = new JSZip();
+                const meta = getMetaValues();
+                const fileName = `${meta.title.replace(/[\\/:*?"<>|]/g, '_')}.odt`;
+
+                // 1. mimetype (必須未壓縮且為第一個檔案)
+                zip.file('mimetype', 'application/vnd.oasis.opendocument.text', { compression: 'STORE' });
+
+                // 2. META-INF/manifest.xml
+                const manifestXml = `<?xml version="1.0" encoding="UTF-8"?>
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">
+  <manifest:file-entry manifest:full-path="/" manifest:version="1.2" manifest:media-type="application/vnd.oasis.opendocument.text"/>
+  <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>
+  <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>
+  <manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>
+</manifest:manifest>`;
+                zip.file('META-INF/manifest.xml', manifestXml);
+
+                // 3. meta.xml
+                const metaXml = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+                      xmlns:dc="http://purl.org/dc/elements/1.1/"
+                      office:version="1.2">
+  <office:meta>
+    <dc:title>${escapeXml(meta.title)}</dc:title>
+    <dc:creator>${escapeXml(meta.recorder || '臺南市政府消防局')}</dc:creator>
+    <dc:date>${new Date().toISOString()}</dc:date>
+  </office:meta>
+</office:document-meta>`;
+                zip.file('meta.xml', metaXml);
+
+                // 4. styles.xml (設定標楷體、14pt 內文、18pt 粗體置中標題、A4 頁面邊界)
+                const stylesXml = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+                        xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+                        xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+                        office:version="1.2">
+  <office:font-face-decls>
+    <style:font-face style:name="標楷體" style:font-family="'標楷體', 'DFKai-SB', 'BiauKai'" style:font-pitch="variable"/>
+  </office:font-face-decls>
+  <office:styles>
+    <style:default-style style:family="paragraph">
+      <style:paragraph-properties fo:line-height="150%"/>
+      <style:text-properties style:font-name="標楷體" style:font-name-asian="標楷體" fo:font-size="14pt" style:font-size-asian="14pt"/>
+    </style:default-style>
+    <style:style style:name="Standard" style:family="paragraph" style:class="text">
+      <style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0.15cm" fo:line-height="150%"/>
+      <style:text-properties style:font-name="標楷體" style:font-name-asian="標楷體" fo:font-size="14pt" style:font-size-asian="14pt"/>
+    </style:style>
+    <style:style style:name="TitleStyle" style:family="paragraph" style:class="text">
+      <style:paragraph-properties fo:text-align="center" fo:margin-top="0cm" fo:margin-bottom="0.4cm" fo:line-height="150%"/>
+      <style:text-properties style:font-name="標楷體" style:font-name-asian="標楷體" fo:font-size="18pt" style:font-size-asian="18pt" fo:font-weight="bold" style:font-weight-asian="bold"/>
+    </style:style>
+    <style:style style:name="SectionHeading" style:family="paragraph" style:class="text">
+      <style:paragraph-properties fo:margin-top="0.2cm" fo:margin-bottom="0.1cm" fo:line-height="150%"/>
+      <style:text-properties style:font-name="標楷體" style:font-name-asian="標楷體" fo:font-size="14pt" style:font-size-asian="14pt" fo:font-weight="bold" style:font-weight-asian="bold"/>
+    </style:style>
+  </office:styles>
+  <office:automatic-styles>
+    <style:page-layout style:name="pm1">
+      <style:page-layout-properties fo:page-width="21cm" fo:page-height="29.7cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="2cm" fo:margin-right="2cm"/>
+    </style:page-layout>
+  </office:automatic-styles>
+  <office:master-styles>
+    <style:master-page style:name="Standard" style:page-layout-name="pm1"/>
+  </office:master-styles>
+</office:document-styles>`;
+                zip.file('styles.xml', stylesXml);
+
+                // 5. content.xml (將每一行轉為 ODT 段落)
+                const lines = content.split(/\r?\n/);
+                let bodyXml = '';
+                lines.forEach((line, idx) => {
+                    const trimmed = line.trim();
+                    if (idx === 0 && trimmed) {
+                        bodyXml += `    <text:p text:style-name="TitleStyle">${escapeXml(trimmed)}</text:p>\n`;
+                    } else if (/^[壹貳參肆伍陸柒捌玖]、/.test(trimmed)) {
+                        bodyXml += `    <text:p text:style-name="SectionHeading">${escapeXml(line)}</text:p>\n`;
+                    } else {
+                        bodyXml += `    <text:p text:style-name="Standard">${escapeXml(line)}</text:p>\n`;
+                    }
+                });
+
+                const contentXml = `<?xml version="1.0" encoding="UTF-8"?>
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+                         xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+                         xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+                         office:version="1.2">
+  <office:font-face-decls>
+    <style:font-face style:name="標楷體" style:font-family="'標楷體', 'DFKai-SB', 'BiauKai'" style:font-pitch="variable"/>
+  </office:font-face-decls>
+  <office:body>
+    <office:text>
+${bodyXml}    </office:text>
+  </office:body>
+</office:document-content>`;
+                zip.file('content.xml', contentXml);
+
+                const blob = await zip.generateAsync({
+                    type: 'blob',
+                    mimeType: 'application/vnd.oasis.opendocument.text'
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                showToast(`已成功匯出：${fileName}`, 'success');
+            } catch (err) {
+                showToast('匯出 ODT 檔案時發生錯誤，請重試。', 'error');
+                console.error(err);
+            }
+        });
+
+        // 頁面載入完成後初始化民國年日期
+        window.addEventListener('DOMContentLoaded', () => {
+            setDefaultRocDate();
+        });
+    </script>
+</body>
+</html>
